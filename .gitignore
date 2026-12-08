@@ -1,0 +1,16 @@
+node_modules
+.next
+.pgdata
+uploads
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+
+# Netlify
+.netlify
+.next-preview
+
+# Private: real client/colleague data, local only
+scripts/standup-data.ts
+scripts/import-standup.ts

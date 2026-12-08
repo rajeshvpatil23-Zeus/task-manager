@@ -1,0 +1,8 @@
+# Netlify picks up Next.js automatically (App Router, server actions) via its Next.js runtime.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # The Prisma engine for Netlify's Linux (rhel-openssl-3.0.x) is set in prisma/schema.prisma

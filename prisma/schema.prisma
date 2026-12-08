@@ -1,0 +1,214 @@
+generator client {
+  provider      = "prisma-client-js"
+  // "rhel-openssl-3.0.x" is the Linux that Netlify (AWS Lambda) functions run on
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+  // Load relations (POCs, tasks, projects…) with SQL joins in one query instead of one query each:
+  // matters a lot when the app server is far from the database.
+  previewFeatures = ["relationJoins"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL") // used by migrations; same as DATABASE_URL locally
+}
+
+// Two Kanban boards: the companies pipeline and the current projects board.
+enum Board {
+  COMPANIES
+  PROJECTS
+}
+
+// ADMIN = super admin: manages users, board access, columns and POCs. Sees every board.
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum ProjectType {
+  INTERNAL
+  EXTERNAL
+}
+
+model Organization {
+  id        String     @id @default(cuid())
+  name      String
+  createdAt DateTime   @default(now())
+  users     User[]
+  stages    Stage[]
+  companies Company[]
+  projects  Project[]
+  activity  Activity[]
+  tasks     CardTask[]
+}
+
+model User {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  email        String       @unique
+  passwordHash String
+  role         Role         @default(MEMBER)
+  isActive     Boolean      @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  boardAccess      BoardAccess[]
+  companiesPoc     Company[]         @relation("CompanyPoc")
+  companiesCreated Company[]         @relation("CompanyCreator")
+  projectsPoc      Project[]         @relation("ProjectPoc")
+  projectsCreated  Project[]         @relation("ProjectCreator")
+  stagePocs        ProjectStagePoc[]
+  activity         Activity[]
+  tasksAssigned    CardTask[]        @relation("TaskAssignee")
+  tasksCreated     CardTask[]        @relation("TaskCreator")
+
+  @@index([orgId])
+}
+
+/// Which boards a (non-admin) user can open. Access means full edit on that board.
+/// How much of a board a member sees: every card, or only cards they're involved in.
+enum AccessScope {
+  ALL
+  OWN // cards where they're the POC, a stage POC, or have a task assigned
+}
+
+model BoardAccess {
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  board     Board
+  scope     AccessScope @default(ALL)
+  createdAt DateTime    @default(now())
+
+  @@id([userId, board])
+}
+
+/// A column on a board. Admins can rename, add, remove and reorder them.
+model Stage {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  board     Board
+  name      String
+  position  Int
+  createdAt DateTime     @default(now())
+
+  companies Company[]
+  projects  Project[]
+  stagePocs ProjectStagePoc[]
+
+  @@index([orgId, board, position])
+}
+
+/// A card on the companies pipeline.
+model Company {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name         String
+  stageId      String
+  stage        Stage        @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  position     Float
+  pocId        String?
+  poc          User?        @relation("CompanyPoc", fields: [pocId], references: [id], onDelete: SetNull)
+  createdById  String
+  createdBy    User         @relation("CompanyCreator", fields: [createdById], references: [id])
+  contactName  String?
+  contactEmail String?
+  website      String?
+  notes        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  activity     Activity[]
+  projects     Project[]
+  tasks        CardTask[]
+
+  @@index([orgId, stageId, position])
+}
+
+/// A card on the current projects board.
+model Project {
+  id            String            @id @default(cuid())
+  orgId         String
+  org           Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name          String
+  /// Linked pipeline company (if any). companyName mirrors its name, or holds a company that isn't in the pipeline.
+  companyId     String?
+  company       Company?          @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  companyName   String?
+  type          ProjectType       @default(EXTERNAL)
+  payoutDetails String?
+  description   String?
+  stageId       String
+  stage         Stage             @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  position      Float
+  /// Overall project POC. Defaults to whoever created the project.
+  pocId         String?
+  poc           User?             @relation("ProjectPoc", fields: [pocId], references: [id], onDelete: SetNull)
+  createdById   String
+  createdBy     User              @relation("ProjectCreator", fields: [createdById], references: [id])
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  stagePocs     ProjectStagePoc[]
+  activity      Activity[]
+  tasks         CardTask[]
+
+  @@index([orgId, stageId, position])
+  @@index([companyId])
+}
+
+/// A different POC for one stage of one project (e.g. sourcing vs payouts).
+model ProjectStagePoc {
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  stageId   String
+  stage     Stage   @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, stageId])
+}
+
+/// History shown on each card: created, moved, edited, POC changes.
+model Activity {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  companyId String?
+  company   Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId   String
+  actor     User         @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  message   String
+  createdAt DateTime     @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+/// A to-do on a company or project card, assigned to one person (e.g. "Send NDA", "Share payout sheet").
+model CardTask {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  companyId   String?
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  assigneeId  String?
+  assignee    User?        @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  dueDate     DateTime?    @db.Date
+  done        Boolean      @default(false)
+  doneAt      DateTime?
+  createdById String
+  createdBy   User         @relation("TaskCreator", fields: [createdById], references: [id])
+  createdAt   DateTime     @default(now())
+
+  @@index([companyId])
+  @@index([projectId])
+  @@index([assigneeId, done])
+}
