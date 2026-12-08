@@ -160,3 +160,7 @@ Data model:
 - Users are created by a super admin, who shares the starting password with them. There are no email invites or password-reset emails.
 - There are no comments or attachments on cards yet, and Slack is notifications only (you can't create or tick off tasks from Slack). The previous, larger version of the app (tasks, notes, dashboard, Slack) is saved in `Task Note - backup before boards.tar.gz` on the Desktop.
 - Pages take about 1–2 seconds when the app runs far from the database, for example on a laptop in India talking to Supabase in Singapore. Deploy the app in the same region as the database.
+
+## Deploys
+
+Every push to `main` on GitHub builds and deploys the live site on Netlify automatically.
